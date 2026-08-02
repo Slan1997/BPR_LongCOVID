@@ -61,9 +61,11 @@ n_sweeps = 2e4
 n_burn = 2e4
 ```
 
-
 # Project Goal
 The objective of this analysis is to determine which clusters of the covariate profiles of COVID-19 patients are associated with the presence of Post-COVID Condition (PCC) in the Respiratory Virus Transmission Network (RVTN) trial. 
+
+# Reproducibility Notes
+This document contains the complete workflow used for the manuscript. Some analyses (e.g., Bayesian Profile Regression model fitting, Latent Class Analysis across multiple random seeds, and seed sensitivity analyses) require longer time of computation or were run on Vanderbilt ACCRE. These code chunks are retained for reproducibility but are set with eval = FALSE and are intended to be executed separately. The manuscript results are reproduced by loading the saved model objects generated from these analyses.
 
 # Methods
 
@@ -106,18 +108,11 @@ lab1 = lab %>% mutate(day = as.numeric(gsub('[0-9]{7}([0-9]{2})','\\1',
   arrange(cdc_specid)
 
 lab1 %>% filter(is.na(day)) ; lab1 %>% filter(is.na(result)) 
-#     cdc_specid study_id result_type result vumc_pos_sample day household_id record_type
-# 1 506501001_02   506501        <NA>   <NA>              NA  NA         5065           1
-# 2         <NA>   709101        <NA>   <NA>              NA  NA         7091           1
-### these two are the only records with no result. 
+### two records have no result. 
 
 lab1 %>% filter(is.na(result_type))
-#     cdc_specid study_id result_type                 result vumc_pos_sample day
-# 1 506501001_02   506501        <NA>                   <NA>              NA  NA
-# 2    609105102   609105        <NA> unavailable to analyze               1   2
-# 3         <NA>   709101        <NA>                   <NA>              NA  NA
 
-### grab the index case result type 
+### Extract the index case result type 
 index_result = lab1 %>% filter(record_type==1) %>% 
   group_by(study_id) %>% slice(1) %>% ungroup %>% 
   transmute(household_id, index_result_type=result_type)
@@ -125,7 +120,7 @@ index_result = lab1 %>% filter(record_type==1) %>%
 lab2 = left_join(lab1, index_result, by='household_id')
 
 
-### grab the household_result_type from hhdat
+### Extract the household_result_type from hhdat
 cdc_lab = hhdat %>% dplyr::select(cdc_hhid,index_studyid,cdc_hh_pathogen) %>%
   mutate(household_id=gsub('([0-9]{4})[0-9]','\\1',cdc_hhid)) %>% 
   dplyr::select(household_id,cdc_hh_pathogen) %>% 
@@ -139,15 +134,7 @@ lab3$index_result_type[is.na(lab3$index_result_type)] =
   ifelse(lab3$cdc_hh_pathogen[is.na(lab3$index_result_type)] == 'cov','COVID','FLU')
 
 lab3 %>% filter(result_type!=index_result_type)
-### these are the only cases where index result type is not equal to household contacts result type
-#   cdc_specid study_id result_type  result vumc_pos_sample day household_id record_type index_result_type cdc_hh_pathogen
-# 1  701701005   701701       COVID Invalid              99   5         7017           1              FLUA             flu
-# 2  723003006   723003        FLUA Invalid              99   6         7230           2              FLUB             flu
-
-## maybe for now it is not a big problem, but for household pathogen identified as flu, 
-# do we need to further specify if the household is flu A or flu B. If so, do we want to use
-# the result type of index case as the result type of this household?
-
+### 2 cases where index result type is not equal to household contacts result type
 
 temp = lab3 %>% group_by(household_id) %>% slice(1) %>% 
   dplyr::select(index_result_type, cdc_hh_pathogen) %>% ungroup %>%
@@ -159,12 +146,6 @@ temp = lab3 %>% group_by(household_id) %>% slice(1) %>%
 # check any discrepancy between index_result_type and household result type
 temp %>% filter(cdc_hh_pathogen=="both")
 temp %>% filter(index_result_type !=cdc_hh_pathogen) ### for household has both disease, use the index result type to finally decide if it's covid or flu household.
-#   household_id index_result_type cdc_hh_pathogen
-#   <chr>        <chr>             <chr>          
-# 1 1245         cov               both           
-# 2 1347         flu               both           
-# 3 1446         cov               both           
-# 4 7071         cov               both 
 
 flu_hh = temp %>% filter(index_result_type !='cov') %>% dplyr::select(household_id) %>% pull
 flu_hh %>% length
@@ -178,7 +159,7 @@ lab4 = lab3 %>% filter(!is.na(result)&!is.na(result_type))
 lab4 %>% nrow
 lab4$study_id %>% unique %>% length
 # 3107
-lab4$result_type %>% table
+
 #### flu
 lab4 %>% filter(household_id %in% flu_hh) %>% nrow #8211
 lab4 %>% filter(household_id %in% flu_hh) %>% pull(study_id) %>% unique %>% length #846
@@ -187,8 +168,6 @@ lab4 %>% filter(household_id %in% flu_hh) %>% pull(study_id) %>% unique %>% leng
 lab4 %>% filter(!household_id %in% flu_hh)%>% pull(household_id) %>% unique %>% length #799
 lab4 %>% filter(!household_id %in% flu_hh) %>% nrow #22141
 lab4 %>% filter(!household_id %in% flu_hh) %>% pull(study_id) %>% unique %>% length #2261
-"709101" %in% lab4$study_id 
-
 
 
 ## check if all the study_id have more than 7 followup days.
@@ -200,8 +179,6 @@ invalid_id = temp_id %>% pull(study_id)
 lab4 %>% filter(study_id %in% invalid_id) %>% left_join(temp_id,by='study_id') %>% 
   write_csv('lab_less_than_7days_full.csv')
  # 65 study_id (288 rows) have less than 7 followup days for result.
-
-# lab4 = lab4 %>% filter(study_id %in% valid_id)
 
 
 #table(lab4$vumc_pos_sample)
@@ -216,6 +193,7 @@ lab4 %>% filter(study_id %in% invalid_id) %>% left_join(temp_id,by='study_id') %
 #                      1                     29                      8                      1 
 # Unavailable to analyze 
 #                     77 
+
 ########## if Negative or unavailable to analyze, categorized as no COVID
 lab5 = lab4 %>% 
   mutate(result01 = case_when(result %in% c("neg","Negative","Invalid",
@@ -226,7 +204,7 @@ lab5 = lab4 %>%
 #     0     1 
 # 15913 14439
 
-# get ever positive indicator by sum up the everyday results
+# get ever positive indicator by summing up the everyday results
 lab_ind_temp = lab5 %>% group_by(study_id) %>% 
   summarise(num_pos = sum(result01)) %>% 
   mutate( ever_pos = as.numeric(num_pos>0)) %>% ungroup
@@ -235,11 +213,6 @@ lab_ind = left_join(lab_ind_temp,
                       dplyr::select(study_id,household_id,result_type,
                              index_result_type, cdc_hh_pathogen,record_type),
                     by='study_id')
-# result_type = lab5 %>% group_by(study_id) %>%  
-#   dplyr::select(result_type) %>% slice(1) %>% 
-#   dplyr::select(result_type) %>% pull
-# lab_ind1 = lab_ind %>% mutate(result_type) %>% 
-#   relocate(result_type)
 
 #table(lab_ind$ever_pos)
 #    0    1
@@ -265,8 +238,7 @@ symp_vars = paste(symps,rep(paste0("day",1:10),each=length(symps)),sep='_')
 sub_data = fulldat_analytic %>% 
   filter(!is.na(study_id)) %>%
   dplyr::select(c("study_id"),congestion_runny_nose_fu90:crying_fu90,
-         c('age_at_enrollment', 'sex',#'ethnicity',
-           #'race___1','race___2','race___3','race___4','race___5','race___6','race___7',
+         c('age_at_enrollment', 'sex',
            'smoking','asthma','other_lung','heart_disease','diabetes','cancer','immune',
            'obesity','kidney','liver','immune_meds'),
          all_of(symp_vars),matches('^antiviral_day'),
@@ -280,26 +252,15 @@ clean_data=inner_join(ever_pos,sub_data,by="study_id")
 clean_data_covid = clean_data %>% filter(!household_id%in%flu_hh) 
 # 1,722 × 209
 
-#save(fulldat_analytic, file = paste0(myfileRoot,'fulldat_analytic.RData'))
-#save(clean_data_covid, file =paste0(myfileRoot,"clean_data_covid.RData")) 
 ```
 
 ```{r, message=FALSE, warning=FALSE,eval=FALSE}
-#load(paste0(myfileRoot,"clean_data_covid.RData"))
-## patients missing all the outcome 
-# filter_at(clean_data_covid, vars(congestion_runny_nose_fu90:crying_fu90),
-#            all_vars(is.na(.))) %>% nrow
-
 clean_data_covid1 =  clean_data_covid %>% 
   filter_at(vars(congestion_runny_nose_fu90:crying_fu90),any_vars(!is.na(.))) 
-# clean_data_covid1 %>% pull(household_id) %>%  unique %>% length
-# clean_data_covid1 %>% pull(study_id) %>%  unique %>% length
 
 clean_data_covid2 =  clean_data_covid1 %>% 
-  filter(study_id != 724801) # remove this subject with abnormal health conditions (1 subject: study_id “724801”, an approximately 2-month old baby with 9 comorbidities)
+  filter(study_id != 724801) # remove this subject with abnormal health conditions (1 subject: an approximately 2-month old baby with 9 comorbidities)
 
-# clean_data_covid2%>% pull(household_id) %>%  unique %>% length
-# clean_data_covid2 %>% pull(study_id) %>%  unique %>% length
 clean_data_covid = clean_data_covid2
 save(clean_data_covid, file =paste0(myfileRoot,"clean_data_covid_no_race.RData")) 
 ```
@@ -314,10 +275,10 @@ load(paste0(myfileRoot,"clean_data_covid_no_race.RData"))
   + *Inclusion criteria*: Subjects from COVID households with at least one positive lab test result, and at least one PCC symptom variable at 90 day follow-up is not missing (i.e., followed up for 90-day PCC). 
  
   + *Exclusion criteria*: 
-      - Specimens with no valid test result type or result (3 specimens are excluded, their cdc_specid/study_id are {506501001_02/506501, 609105102/609105, missing/709101}). 
+      - Specimens with no valid test result type or result (3 specimens are excluded). 
       - Subjects from Flu households.  
       - Subjects from COVID households with no positive lab test result for COVID-19, or not followed up for 90-day PCC.
-      - Subjects with abnormal health conditions (1 subject: study_id “724801”, an approximately 2-month old baby with 9 comorbidities).
+      - Subjects with abnormal health conditions (1 subject, an approximately 2-month old baby with 9 comorbidities).
   
   
 ```{r, message=FALSE, warning=FALSE}
@@ -463,34 +424,6 @@ consort
 Do not include race/ethnicity anymore.
 
 ```{r, message=FALSE,warning=FALSE}
-# # load(paste0(myfileRoot,"clean_data_covid.RData"))
-# ## ethnicity and race
-# # 1 race___1
-# # 2 race___2
-# # 3 race___3
-# # 4 race___4
-# # 5 race___5
-# # 6 race___6
-# # 7 race___7
-# # 1 American Indian or Alaska Native
-# # 2 Asian
-# # 3 Black or African American
-# # 4 Native Hawaiian or Other Pacific Islander 
-# # 5 White
-# # 6 Unknown
-# # 7 I Prefer not to answer
-# race = rep(NA,nrow(clean_data_covid))
-# race[clean_data_covid$race___7==1] = " Prefer not to answer"
-# race[clean_data_covid$race___6==1] = " Unknown "
-# race[clean_data_covid$race___5==1] = "White"
-# race[clean_data_covid$race___4==1] = "Native Hawaiian or Other Pacific Islander"
-# race[clean_data_covid$race___3==1] = "Black or African American"
-# race[clean_data_covid$race___2==1] = "Asian"
-# race[clean_data_covid$race___1==1] = "American Indian or Alaska Native"
-# #table(race)
-# clean_data_covid = clean_data_covid %>% dplyr::select(-(race___1:race___7)) %>%
-#   mutate(race=as.factor(race)) %>% relocate(race,.after='ethnicity')
-
 #### Get the number of patients reported "Prefer not to answer" for each of the variables.
 key_var1 = clean_data_covid[,sapply(clean_data_covid, \(x) " Prefer not to answer" %in% levels(x))]
 list1 = key_var1 %>% sapply(\(x) sum(as.numeric(x==" Prefer not to answer"),
@@ -501,8 +434,6 @@ length(list1[list1<11&list1>1]) # 72
 length(list1[list1==1]) # 75
 length(list1[list1>10]) # 27
 
-#grepl('day',names(list1[list1>0]))
-#names(list1[list1>0])[which(grepl('day',names(list1[list1>0])) == F)] # "ethnicity"   "prior_covid"
 ```
 
 - There are All  “Prefer not to answer”.
@@ -575,13 +506,10 @@ vis_miss(temp %>% abbreviate_vars(min_length = 15)
 
 
 ```{r,message=FALSE, warning=FALSE, results='hide'}
-#load(paste0(myfileRoot,"clean_data_covid_no_race.RData")) # have to keep this line for this section and so on, since in the previous section race was overwritten.
+
 ###### clean the covariates   
 
 ### outcome: any symptom at followup day 90
-# table(fulldat_analytic$cdc_pccsymptom_fu90)
-# table(fulldat_analytic$cdc_anysymptom_fu90)
-# table(any_symptom_fu90 )
 symp_fu90 = clean_data_covid %>% dplyr::select(congestion_runny_nose_fu90:crying_fu90)
 symp_fu90_vars = names(symp_fu90)
 
@@ -712,75 +640,15 @@ table(clean_data_covid$sex)
 # 0                      0 
 sex1 = droplevels(clean_data_covid$sex) %>% as.numeric
 
-# ## ethnicity and race
-# # Non-Hispanic White 1 , 
-# # Non-Hispanic Black 2 , 
-# # Non-Hispanic other3 , 
-# # Hispanic 4, 
-# # Unknown 5
-# 
-# # 1 race___1
-# # 2 race___2
-# # 3 race___3
-# # 4 race___4
-# # 5 race___5
-# # 6 race___6
-# # 7 race___7
-# # 1 American Indian or Alaska Native
-# # 2 Asian
-# # 3 Black or African American
-# # 4 Native Hawaiian or Other Pacific Islander 
-# # 5 White
-# # 6 Unknown
-# # 7 I Prefer not to answer
-# race = rep(9,nrow(clean_data_covid))
-# race[clean_data_covid$race___7==1] = 7
-# race[clean_data_covid$race___6==1] = 6
-# race[clean_data_covid$race___5==1] = 5
-# race[clean_data_covid$race___4==1] = 4 
-# race[clean_data_covid$race___3==1] = 3
-# race[clean_data_covid$race___2==1] = 2
-# race[clean_data_covid$race___1==1] = 1
-# table(race)
-#  #  2   3   4   5   6   7   9 
-#  # 59 106   8 723  70 125  20 
-# 
-# ## ethnicity
-# # if ethinicity/race is missing, assign unknown 
-# # 1 Hispanic or Latino
-# # 2 Not Hispanic or Latino
-# # 3 Unknown
-# # 4 Prefer not to answer
-# table(clean_data_covid$ethnicity) %>% names
-# ethnicity = clean_data_covid$ethnicity
-# sum(is.na(ethnicity)) #[1] 9
-# # Hispanic or Latino   Not Hispanic or Latino                  Unknown      Prefer not to answer 
-# #               364                      716                       12                       10 
-# 
-# race_ethnicity = rep(NA,length(race))
-# race_ethnicity[!ethnicity %in% c(" Hispanic or Latino ",
-#                                 " Not Hispanic or Latino ") | 
-#                   is.na(ethnicity)  | 
-#                  race %in% c(6,7,9)] = 5 # Unknown
-# race_ethnicity[ethnicity==" Not Hispanic or Latino " & race==5] = 1 # NH-White
-# race_ethnicity[ethnicity==" Not Hispanic or Latino " & race==3] = 2 # NH-Black
-# race_ethnicity[ethnicity==" Not Hispanic or Latino " & race %in% c(1,2,4)] = 3 # NH-Other
-# race_ethnicity[ethnicity==" Hispanic or Latino "] = 4 # Hispanic
-# table(race_ethnicity)
-# sum(table(race_ethnicity))
-# # race_ethnicity
-# #   1   2   3   4   5 
-# # 582  66  60 364  39  
-
 ################ Sensitivity analysis need to replace any_symptom_fu90 to be any_2symptom_fu90
 clean_data_covid1 =clean_data_covid %>% 
-  dplyr::select(-symp_fu90_vars,#-contains('race'),-ethnicity,
-         -matches('^antiviral_day'),-covid_vaccine_verify_received,
+  dplyr::select(-symp_fu90_vars,
+         -matches('^antiviral_day'),
+         -covid_vaccine_verify_received,
          -prior_covid) %>%
   mutate(any_symptom_fu90,#race_ethnicity,
          sex=sex1,antiviral,vaccine_infection) %>% 
-  relocate(any_of(c(#"race_ethnicity", 
-                    "antiviral", 
+  relocate(any_of(c("antiviral", 
                     "vaccine_infection")), .after = sex)
 
 
@@ -830,7 +698,7 @@ clean_data_covid2 = clean_data_covid2 %>% mutate(age_grp) %>%
 id_miss_all = filter_at(clean_data_covid2, vars(smoking:immune_meds),
            all_vars(is.na(.) )) %>% pull(study_id)
 id_no_comor = clean_data_covid2 %>% filter(study_id %in% id_miss_all) %>% 
-  filter(age_at_enrollment < 21) %>% #select(study_id, age_at_enrollment) %>% 
+  filter(age_at_enrollment < 21) %>% 
   pull(study_id)
 idx_no_comor = which(clean_data_covid2$study_id==id_no_comor)
 
@@ -852,10 +720,6 @@ clean_final = clean_data_covid2 %>%
   mutate_at(c("smoking","asthma","other_lung","heart_disease","diabetes",     
               "cancer","immune","obesity","kidney","liver","immune_meds"),
             collapse_nonyes) 
-
-# clean_final[clean_final$study_id==id_no_comor,
-#             c("smoking","asthma","other_lung","heart_disease","diabetes",     
-#               "cancer","immune","obesity","kidney","liver","immune_meds") ]
 
 str(clean_final)
 
@@ -891,9 +755,8 @@ write_csv(clean_covid,'clean_covid_no_race_newdefn1007.csv')
 table(clean_covid$any_symptom_fu90)
 # 1     2
 #507 604
-#getwd()
-#write_csv(clean_covid,'clean_covid.csv')
 
+#write_csv(clean_covid,'clean_covid.csv')
 #str(clean_covid) 
 
 ### combine unknown/missing for comorbidities.
@@ -957,8 +820,6 @@ The descriptive statistics were summarized by PCC status in Table 1 and Table 1*
 - Age groups
 
 ```{r, message=FALSE,warning=FALSE}
-# clean_covid1$any_symptom_fu90 <- factor(as.numeric(clean_covid1$any_symptom_fu90), 
-#                                        levels=1:3, labels=c('No','Yes',"P-value"))
 
 # functions to add p-value to table 1
 pvalue <- function(x, ...) {
@@ -979,14 +840,10 @@ pvalue <- function(x, ...) {
 }
 
 
- # paste('~ ',paste(names(clean_covid%>%
- #                          dplyr::select(!result_type:household_id)),collapse=' + '),sep=' ')
-
 tbl_bs <- table1::table1( ~ record_type + age_grp + gender + #race_ethnicity + 
                             antiviral + vaccine_infection + smoking + asthma + other_lung + heart_disease + diabetes + cancer + immune + obesity + kidney + liver + immune_meds + fever + cough + sore_throat + runny_nose + congestion + fatigue + wheezing + sob + chest_pain + smell + headache + abdominal_pain + diarrhea + vomiting + aches | any_symptom_fu90,
                           data = clean_covid1,
-                          #droplevels = F, #render = rndr, render.strat = rndr.strat,
-                          overall = F,#"Overall", cannot include this otherwise p-value won't be correct
+                           overall = F, #"Overall", cannot include this otherwise p-value won't be correct
                           extra.col=list(`P-value`=pvalue),
                           caption="Table 1: Demographics by Post Covid Condition Status (90 Days) - Discrete")
 tbl_bs
@@ -1016,10 +873,6 @@ pvalue <- function(x, ...) {
     # The initial empty string places the output on the line below the variable label.
     c("", sub("<", "&lt;", format.pval(p, digits=3, eps=0.001)))
 }
-
-# clean_covid2 = clean_covid1%>% 
-#   mutate_at(names(select(clean_covid1,contains('cont')) ) ,
-#             \(x) factor(x,levels=0:10,labels=0:10))
 
 clean_covid2 = apply_labels(clean_covid1,
                             study_id = 'Study ID',
@@ -1057,7 +910,6 @@ clean_covid2 = apply_labels(clean_covid1,
 
 tbl_bs <- table1::table1( ~ age_at_enrollment + fever_cont + cough_cont + sore_throat_cont + runny_nose_cont + congestion_cont + fatigue_cont + wheezing_cont + sob_cont + chest_pain_cont + smell_cont + headache_cont + abdominal_pain_cont + diarrhea_cont + vomiting_cont + aches_cont | any_symptom_fu90,
                           data = clean_covid2,
-                          #droplevels = F, #render = rndr, render.strat = rndr.strat,
                           overall = F,#"Overall", cannot include this otherwise p-value won't be correct
                           extra.col=list(`P-value`=pvalue),
                           caption="Table 1*: Demographics by Post Covid Condition Status (90 Days) - Continuous")
@@ -1101,8 +953,6 @@ imp_dt = complete(impt)
 
 
 ```{r, message=FALSE,warning=FALSE,results='hide'}
-#getwd() # "~/Desktop/RA_RVTN_VIEW/ML project"
-# clean_covid_num  = clean_covid_num %>% filter(study_id!='724801') 
 comor = imp_dt[,which(names(imp_dt)=='smoking'):which(names(imp_dt)=='immune_meds')] %>% 
   as_tibble %>% mutate_all(function(x){ 
     x = as.numeric(x) 
@@ -1117,9 +967,7 @@ clean_covid_num1 = clean_covid_num %>%
          -(smoking:immune_meds))%>% bind_cols(comor) %>% 
   mutate_if(is.numeric,\(x) x=x-1)  %>% as.data.frame
 
-#write_csv(clean_covid_num1,'bpr_clean_covid_num1.csv')
 write_csv(clean_covid_num1,'~/Desktop/RA_RVTN_VIEW/ML project/rerun1013/bpr_clean_covid_num1_1013_newdefn.csv')
-#### run in cluster.
 ```
 
 
@@ -1173,9 +1021,10 @@ BPR's advantages:
 
 
 ```{r, message=FALSE,warning=FALSE,results='hide',eval=FALSE}
-## run this once and save the model for future use
-set.seed(123)
-seeds = c(sample(1:100,3),sample(101:1000,3),sample(1001:100000,4)) #,479)
+# This computationally intensive analysis was performed separately on ACCRE
+# using try_diff_seeds1013.R and try_diff_seeds1_sens.R.
+# set.seed(123)
+# seeds = c(sample(1:100,3),sample(101:1000,3),sample(1001:100000,4)) #,479)
 
 #clean_covid_num1 = as.data.frame(read_csv('bpr_clean_covid_num1.csv'))
 # extract variable names
@@ -1228,6 +1077,8 @@ readLines("sp_output_log.txt")
 + **Risks and Profiles** Calculations are done for all covariates and clusters.
 
 ```{r, message=FALSE,warning=FALSE,results='hide',eval=FALSE}
+# This post-processing step was run once after model fitting and the
+# resulting objects were saved for subsequent analyses.
 dissimObj2 <- calcDissimilarityMatrix(fit)
 #heatDissMat(dissimObj2)
 clusObj2 <- calcOptimalClustering(dissimObj2, maxNClusters = 20)
@@ -1251,15 +1102,6 @@ load('~/Desktop/RA_RVTN_VIEW/ML project/rerun1013/bpr_class79.RData')
 ### Risk Profile Plots 
 
 ```{r, message=FALSE,warning=FALSE}
-# age_grp = factor(age_grp,levels=1:4,labels=c('<18','[18,50)','[50,65)','\u226565')),
-#     sex = factor(sex,levels = 1:3,labels = c('Female','Male','Non-binary/trans')),
-#     # race_ethnicity = factor(race_ethnicity,levels = 1:5,
-#     #          labels = c('NH-White','NH-Black','NH-Other','Hispanic','Unknown')),
-#     antiviral = factor(antiviral,levels = 1:3,labels=c('Yes',"No",'Unknown')),
-#     vaccine_infection = factor(vaccine_infection,levels = 1:5,
-#                                labels=c("Neither",'Vaccine-only',
-#                                         'Infection-only','Both','Unknown'))
-
 var_names = list(record_type = 'Index case'  ,
                  age_grp=c("Age: <18","Age: [18,50)","Age: [50,65)","Age: 65+"),
                  gender=c('Female','Male','Other/Unknown'),
@@ -1308,6 +1150,11 @@ emp_order = order(riskProfileObj2$empiricals)
 
 risk_dt = riskProfileObj2$risk[,risk_order,1]
 colnames(risk_dt) = paste0(1:length(risk_order))
+
+# NOTE: Cluster labels in this script differ slightly from those reported
+# in the manuscript. For example, the manuscript uses labels such as
+# "Low Risk", "Moderate Risk A", and "Moderate Risk B".
+
 risk_dt1 = tibble(Cluster = factor(rep(1:7,each=2e4),
                                    levels=1:7,labels= c("Lowest Risk",
                                                         "Very Low Risk",
@@ -1351,6 +1198,7 @@ box_dt = bind_rows(risk_dt1 %>%mutate(Type="Mean Predicted Risk"),
                   risk_dt1 %>%mutate(Type="Empirical Risk"))%>%
         full_join(tworisk,by=c("Cluster","Type")) %>%
   mutate(Type= as.factor(Type))
+
 ##################### box plots for predicted risk
 #p_load(rcartocolor)
 clusterSizes = riskProfileObj2$riskProfClusObj$clusterSizes
@@ -1362,26 +1210,16 @@ ggplot( box_dt ) +
                aes(x=Cluster, y=`Predicted Risk`,fill=Cluster,weight=Size),
                varwidth = TRUE, alpha=0.3) +
   scale_fill_brewer(palette="Dark2")+
-  #scale_fill_viridis(discrete=T,option="H",direction=-1) +
-  # scale_fill_carto_d(palette ="Sunset" , direction=-1 ,
-  #                    guide = guide_legend(reverse = TRUE))   +
-  theme(#axis.line = element_line(colour = "black"),
+  theme(
     axis.text.x = element_text(size=10,angle = 45, vjust = 1, hjust=1
                                ),
     axis.text.y = element_text(size=10),
-    #),
     strip.text = element_text(size=10),
     strip.background = element_rect(fill="white",linetype = 'solid',colour = "black"),
     
-    #legend.position= c(.2,.25),
+
     legend.background = element_rect(fill="white", 
                                          linewidth=1, linetype="solid"),
-    #legend.box.background = element_rect(colour = "black")
-    #legend.background = element_rect(fill="lightgrey", 
-    #                                 size=1, linetype="solid"),
-    #legend.box = "horizontal"
-    # panel.grid.minor = element_line(size = 0.1, linetype = 'solid',
-    #                                 colour = "grey")
   )  +
   geom_point(data=distinct(box_dt%>%select(Cluster,Type, Risk)) ,
              aes(x=Cluster,y=Risk,color =Type,
@@ -1408,7 +1246,7 @@ heatmap_data$med_prob[1:7] = 1- heatmap_data$med_prob[1:7]
 temp_label = heatmap_data$fillColor[1:7]
 heatmap_data$fillColor[1:7][temp_label=="Low"] = "High"
 heatmap_data$fillColor[1:7][temp_label=="High"] = "Low"
-#c("Low","Low","High","Avg","High","High","High")
+
 rescale = T
 if(rescale){
     heatmap_data <- heatmap_data %>% group_by(category) %>%
@@ -1441,31 +1279,6 @@ plotObj <- ggplot(heatmap_data1) +
   theme(axis.text.x = element_text(size=10,angle = 45, vjust = 1, hjust=1),
         axis.text.y = element_text(size=10),strip.text = element_text(size=10))
 plotObj
-
-# # color for significance
-# plotObj <- ggplot(heatmap_data %>% 
-#      mutate(Presence=factor(fillColor,
-#                           levels=c("Low","Avg","High"),
-#                           labels =c("Significantly Low","Not Significant","Significantly High") ))) +
-#     geom_tile(aes(y=category,x=cluster,fill=Presence#Impact
-#                   ),col="black") +
-#     scale_fill_viridis(discrete=TRUE,guide = guide_legend(reverse = TRUE)) +
-#     #scale_fill_manual(values = c(high = "#CC0033", low = "#0066CC", avg = "#33CC66")) +
-#     scale_x_continuous(breaks=unique(heatmap_data$cluster),
-#                        labels= c("Lowest Risk",
-#                                       "Very Low Risk",
-#                                       "Moderate Low Risk",
-#                                       "High Risk",
-#                                       "Moderate High Risk",
-#                                       "Very High Risk",
-#                                       "Highest Risk")) +
-#     labs(x="Cluster",y="") +
-#     theme_bw() + 
-#   theme(axis.text.x = element_text(size=10,angle = 45, vjust = 1, hjust=1),
-#         axis.text.y = element_text(size=10),strip.text = element_text(size=10))
-# 
-# 
-# plotObj 
 ```
 
 ```{r, message=FALSE,warning=FALSE}
@@ -1496,7 +1309,7 @@ rownames(radar_dt) = c("Lowest Risk",
 #radar_dt
 radar_dt$`Index case` = 1-radar_dt$`Index case`
 # To use the fmsb package, have to add 2 lines to the dataframe: the max and min of each variable to show on the plot
-# here I added a row of 1 and a row of 0 as the first two rows.
+# here added a row of 1 and a row of 0 as the first two rows.
 radar_dt1 = rbind(rep(1,ncol(radar_dt)) , rep(0,ncol(radar_dt)) , radar_dt)
 #radar_dt1
 # previous variable names are too long for the radar plot, rename to make them shorter.
@@ -1510,7 +1323,10 @@ new_names1[which(new_names1=="Immune suppressing meds")] = "Immune supp. meds"
 new_names1[which(new_names1=="Other lung diseases")] = "Other lung"
 colnames(radar_dt1) = new_names1
 
-## Want to add a gray area representing overall posterior mean risks (of each variable) among all clusters, so need to compute the posterior mean risks for each covariate
+# Compute the overall posterior mean probability for each covariate
+# across all clusters. These values are used to draw the gray reference
+# polygon in the radar plots.
+
 # Following are computing the posterior mean risks for each covariate using riskProfileObj2$profile
 profile = riskProfileObj2$profile
 nCovariates = riskProfileObj2$riskProfClusObj$clusObjRunInfoObj$nCovariates
@@ -1519,10 +1335,11 @@ clusterSizes = riskProfileObj2$riskProfClusObj$clusterSizes
 meanSortIndex = risk_order
 #str(riskProfileObj2$riskProfClusObj$clusObjRunInfoObj$xMat)
 
-# For binary variables, "profile" contains both risks for category 0 and category 1
-# But we only want one risk for each binary variable in the radar plot, so need to extract the profile for either category 0 or 1, based on the definition of the variable.
-# Here, for the first binary variable, I only want the risk for 0, so I force their nCategories to be only 1; 
-# while for 6th to the last binary variables, I want the risk of 1, so I keep both categories and later only extract the second one using "profile[, meanSortIndex, j, 2]".
+# For binary covariates, the BPR profile stores posterior probabilities
+# for both categories (0 and 1). The radar plots display a single
+# posterior probability for each covariate: category 0 for record type
+# (Index case) and category 1 (presence) for all remaining binary
+# covariates. The category selection is specified below.
 nCategories[1] = 1 # 1 
 nCategories[6:nCovariates] = 2
 #sum(nCategories)
@@ -1676,6 +1493,7 @@ legend(x=1.5, y=1, legend = c(rownames(radar_dt2[-c(1,2,10),]),"Overall Mean"),
 ```
 
 ```{r, message=FALSE,warning=FALSE,eval=FALSE}
+## original plot function from PReMium package
 # ## Figure 1a (covariates 1-6)
 # clusterOrderObj1 <- plotRiskProfile(riskProfileObj2, "sp-summary-sim-1.png",
 #                                     whichCovariates =1:5#,
@@ -2351,18 +2169,17 @@ rownames(radar_dt_LCA) = c(1,2,"Low Risk", "Moderate Risk","High Risk","Very Hig
 radar_dt_LCA[1:2,] =  rbind(rep(1,ncol(radar_dt_LCA )) , 
                         rep(0,ncol(radar_dt_LCA )))
 
-## borrow the covariates info from BPR for LCA
-## Want to add a gray area representing overall posterior mean risks (of each variable) among all clusters, so need to compute the posterior mean risks for each covariate
 # Following are computing the posterior mean risks for each covariate using riskProfileObj2$profile
 names(riskProfileObj2$riskProfClusObj$clusObjRunInfoObj$xMat)
 nCovariates = riskProfileObj2$riskProfClusObj$clusObjRunInfoObj$nCovariates
 nCategories = riskProfileObj2$riskProfClusObj$clusObjRunInfoObj$nCategories
 #str(riskProfileObj2$riskProfClusObj$clusObjRunInfoObj$xMat)
 
-# For binary variables, "profile" contains both risks for category 0 and category 1
-# But we only want one risk for each binary variable in the radar plot, so need to extract the profile for either category 0 or 1, based on the definition of the variable.
-# Here, for the first binary variable, I only want the risk for 0, so I force their nCategories to be only 1; 
-# while for 6th to the last binary variables, I want the risk of 1, so I keep both categories and later only extract the second one using "profile[, meanSortIndex, j, 2]".
+# For binary covariates, the BPR profile stores posterior probabilities
+# for both categories (0 and 1). The radar plots display a single
+# posterior probability for each covariate: category 0 for record type
+# (Index case) and category 1 (presence) for all remaining binary
+# covariates. The category selection is specified below.
 nCategories[1] = 1 # 1 
 nCategories[6:nCovariates] = 2
 #sum(nCategories)

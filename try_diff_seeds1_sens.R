@@ -2,14 +2,6 @@ options(repos = list(CRAN="http://cran.rstudio.com/"))
 install.packages('pacman')
 library(pacman)
 pacman::p_load(tidyr, dplyr,readr,stringr,magrittr,PReMiuM)
-
-
-#install.packages('pacman')
-#library(pacman)
-#p_load(tidyr, dplyr, readr,magrittr,PReMiuM)
- #ggplot2,
-      # hrbrthemes,viridis,
-       # for this project specifically
         
 clean_covid_num1 = as.data.frame(read_csv('bpr_clean_covid_num1_sensitivity.csv'))
 nrow(clean_covid_num1)
